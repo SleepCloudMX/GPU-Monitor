@@ -42,7 +42,7 @@ that runs `gpu-plot`.
 The arrow keys and Perfetto-style `WASD` aliases provide time-axis controls:
 
 ```text
-Left / Right or A / D  pan through time
+Left / Right or A / D  move curves left / right; hold for continuous movement
 Up / Down or W / S     zoom in / out on time
 Ctrl + MouseWheel      zoom around the pointer
 ```

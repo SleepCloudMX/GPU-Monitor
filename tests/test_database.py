@@ -141,6 +141,10 @@ class DatabaseTest(unittest.TestCase):
             self.assertIn('"dragmode":"zoom"', html)
             self.assertIn("Ctrl + MouseWheel", html)
             self.assertIn("'a', 'd', 'w', 's'", html)
+            self.assertIn("const PAN_STEP_RATIO = 0.2", html)
+            self.assertIn("key === 'ArrowRight' || key === 'd'", html)
+            self.assertIn("return -1", html)
+            self.assertIn("requestAnimationFrame(animatePan)", html)
 
     def test_disables_plotly_scroll_zoom_for_custom_time_axis_zoom(self) -> None:
         config = _plotly_config()

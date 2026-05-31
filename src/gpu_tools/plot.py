@@ -312,6 +312,53 @@ function zoomTimeRange(start, end, factor, anchor = (start + end) / 2) {
     anchor + (end - anchor) * factor,
   );
 }
+const PAN_STEP_RATIO = 0.2;
+const PAN_SPEED_RATIO_PER_SECOND = 0.75;
+const PAN_HOLD_DELAY_MS = 220;
+const heldPanKeys = new Set();
+let panHoldTimer = null;
+let panAnimationFrame = null;
+let panLastFrame = null;
+function panDirectionForKey(key) {
+  if (key === 'ArrowLeft' || key === 'a') {
+    return 1;
+  }
+  if (key === 'ArrowRight' || key === 'd') {
+    return -1;
+  }
+  return 0;
+}
+function activePanDirection() {
+  return [...heldPanKeys].reduce((direction, key) => direction + panDirectionForKey(key), 0);
+}
+function panTimeRange(direction, ratio) {
+  const range = getTimeRange();
+  if (!range || direction === 0) {
+    return;
+  }
+  const [start, end] = range;
+  const shift = direction * (end - start) * ratio;
+  relayoutTimeRange(start + shift, end + shift);
+}
+function animatePan(timestamp) {
+  const direction = activePanDirection();
+  if (direction === 0) {
+    panAnimationFrame = null;
+    panLastFrame = null;
+    return;
+  }
+  if (panLastFrame !== null) {
+    panTimeRange(direction, PAN_SPEED_RATIO_PER_SECOND * (timestamp - panLastFrame) / 1000);
+  }
+  panLastFrame = timestamp;
+  panAnimationFrame = requestAnimationFrame(animatePan);
+}
+function startContinuousPan() {
+  if (panAnimationFrame === null && heldPanKeys.size > 0) {
+    panLastFrame = null;
+    panAnimationFrame = requestAnimationFrame(animatePan);
+  }
+}
 document.addEventListener('keydown', (event) => {
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(key)) {
@@ -321,20 +368,39 @@ document.addEventListener('keydown', (event) => {
       ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
     return;
   }
-  const range = getTimeRange();
-  if (!range) {
-    return;
-  }
-  const [start, end] = range;
-  const span = end - start;
   if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'a' || key === 'd') {
-    const direction = key === 'ArrowLeft' || key === 'a' ? -1 : 1;
-    const shift = direction * span * 0.15;
-    relayoutTimeRange(start + shift, end + shift);
+    if (!heldPanKeys.has(key)) {
+      heldPanKeys.add(key);
+      panTimeRange(panDirectionForKey(key), PAN_STEP_RATIO);
+      panHoldTimer = setTimeout(startContinuousPan, PAN_HOLD_DELAY_MS);
+    }
   } else {
+    const range = getTimeRange();
+    if (!range) {
+      return;
+    }
+    const [start, end] = range;
     zoomTimeRange(start, end, key === 'ArrowUp' || key === 'w' ? 0.8 : 1.25);
   }
   event.preventDefault();
+});
+document.addEventListener('keyup', (event) => {
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (!heldPanKeys.delete(key)) {
+    return;
+  }
+  if (heldPanKeys.size === 0 && panHoldTimer !== null) {
+    clearTimeout(panHoldTimer);
+    panHoldTimer = null;
+  }
+  event.preventDefault();
+});
+window.addEventListener('blur', () => {
+  heldPanKeys.clear();
+  if (panHoldTimer !== null) {
+    clearTimeout(panHoldTimer);
+    panHoldTimer = null;
+  }
 });
 plot.addEventListener('wheel', (event) => {
   if (!event.ctrlKey) {

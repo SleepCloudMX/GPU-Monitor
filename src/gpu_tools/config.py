@@ -6,6 +6,7 @@ from typing import Any, TypeAlias
 import tomllib
 
 GpuSelector: TypeAlias = int | str
+DEFAULT_CONFIG_FILENAMES = ("config.toml", "config.example.toml")
 
 
 @dataclass(frozen=True)
@@ -98,10 +99,23 @@ def _percentage(value: object, key: str) -> int:
     return percentage
 
 
+def _discover_config_path(base_dir: Path) -> Path | None:
+    for filename in DEFAULT_CONFIG_FILENAMES:
+        candidate = base_dir / filename
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def load_settings(config_path: str | Path | None = None) -> Settings:
     if config_path is None:
         base_dir = Path.cwd().resolve()
-        data: dict[str, Any] = {}
+        discovered_path = _discover_config_path(base_dir)
+        if discovered_path is None:
+            data: dict[str, Any] = {}
+        else:
+            with discovered_path.open("rb") as config_file:
+                data = tomllib.load(config_file)
     else:
         path = Path(config_path).expanduser().resolve()
         base_dir = path.parent

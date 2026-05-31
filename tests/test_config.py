@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import chdir
 import tempfile
 import unittest
 
@@ -6,6 +7,34 @@ from gpu_tools.config import load_settings
 
 
 class LoadSettingsTest(unittest.TestCase):
+    def test_uses_config_toml_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base_dir = Path(directory)
+            (base_dir / "config.toml").write_text("[monitor]\ninterval_seconds = 17\n", encoding="utf-8")
+            (base_dir / "config.example.toml").write_text("[monitor]\ninterval_seconds = 42\n", encoding="utf-8")
+
+            with chdir(base_dir):
+                settings = load_settings()
+
+            self.assertEqual(settings.monitor.interval_seconds, 17)
+
+    def test_falls_back_to_example_config(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base_dir = Path(directory)
+            (base_dir / "config.example.toml").write_text("[monitor]\ninterval_seconds = 42\n", encoding="utf-8")
+
+            with chdir(base_dir):
+                settings = load_settings()
+
+            self.assertEqual(settings.monitor.interval_seconds, 42)
+
+    def test_uses_built_in_defaults_without_config_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with chdir(directory):
+                settings = load_settings()
+
+            self.assertEqual(settings.monitor.interval_seconds, 60)
+
     def test_resolves_paths_relative_to_config_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.toml"

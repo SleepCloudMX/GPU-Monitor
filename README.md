@@ -17,14 +17,14 @@ cp config.example.toml config.toml
 Record one sample or run the monitor continuously:
 
 ```bash
-gpu-monitor --config config.toml --once
-gpu-monitor --config config.toml
+gpu-monitor --once
+gpu-monitor
 ```
 
 Generate an interactive HTML chart for a time range:
 
 ```bash
-gpu-plot --config config.toml \
+gpu-plot \
   --from "2026-05-01T00:00:00+08:00" \
   --to "2026-05-02T00:00:00+08:00" \
   --gpu GPU-example-uuid \
@@ -54,7 +54,7 @@ gpu-plot --config config.toml --output var/gpu_metrics.png
 Wait for idle capacity and invoke a script:
 
 ```bash
-gpu-launcher --config config.toml ./jobs/start_training.sh --epochs 10
+gpu-launcher ./jobs/start_training.sh --epochs 10
 ```
 
 The launcher resolves `./jobs/start_training.sh` from its current directory
@@ -78,6 +78,10 @@ recording the real end time.
 ## Configuration
 
 Paths in the TOML configuration file are resolved relative to that file.
+When `--config` is omitted, each command looks for `config.toml` in its current
+working directory and then falls back to `config.example.toml`. If neither
+file exists, built-in defaults are used. Pass `--config` explicitly when
+running from another directory or through a service manager.
 GPU selectors can be UUID strings or zero-based integer indices:
 
 ```toml

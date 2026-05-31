@@ -34,17 +34,17 @@ gpu-plot \
 Repeat `--gpu` to draw multiple selected devices. Its value can be a GPU UUID
 or a zero-based GPU index. Omit it to draw all recorded GPUs. The HTML file is
 self-contained and can be opened directly in a browser without a server or
-network connection. Drag a box over a chart to zoom the time axis only; the
-vertical metric scale stays fixed. Use the Plotly toolbar when mouse panning is
-more convenient.
+network connection. Drag with the left mouse button to pan through time. Use
+the mouse wheel to zoom around the pointer. The vertical metric scale stays
+fixed.
 Samples are stored in UTC and displayed in the local timezone of the machine
 that runs `gpu-plot`.
 The arrow keys and Perfetto-style `WASD` aliases provide time-axis controls:
 
 ```text
-Left / Right or A / D  move curves left / right; hold for continuous movement
-Up / Down or W / S     zoom in / out on time
-Ctrl + MouseWheel      zoom around the pointer
+Left / Right or A / D  smoothly move curves left / right while held
+Up / Down or W / S     smoothly zoom in / out while held
+MouseWheel             zoom around the pointer
 ```
 
 Use a `.png` output suffix when a static image is more convenient:

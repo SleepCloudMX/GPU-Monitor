@@ -1,0 +1,101 @@
+# GPU Tools
+
+Small NVIDIA GPU monitoring and idle-triggered launcher commands for a single
+Linux server. They use `nvidia-ml-py` to read the NVML library provided by the
+NVIDIA driver and do not initialize CUDA.
+
+## Commands
+
+Install into a virtual environment:
+
+```bash
+conda activate ai
+python -m pip install -e .
+cp config.example.toml config.toml
+```
+
+Record one sample or run the monitor continuously:
+
+```bash
+gpu-monitor --config config.toml --once
+gpu-monitor --config config.toml
+```
+
+Generate a PNG chart for a time range:
+
+```bash
+gpu-plot --config config.toml \
+  --from "2026-05-01T00:00:00+08:00" \
+  --to "2026-05-02T00:00:00+08:00" \
+  --gpu GPU-example-uuid \
+  --output var/gpu_metrics.png
+```
+
+Repeat `--gpu` to draw multiple selected devices. Its value can be a GPU UUID
+or a zero-based GPU index. Omit it to draw all recorded GPUs.
+
+Wait for idle capacity and invoke a script:
+
+```bash
+gpu-launcher --config config.toml ./jobs/start_training.sh --epochs 10
+```
+
+The launcher resolves `./jobs/start_training.sh` from its current directory
+when it starts. The child shell keeps that same working directory. Relative
+paths used inside the target script therefore remain relative to the directory
+where `gpu-launcher` was started. Use `--cwd` to set this explicitly for
+service managers:
+
+```bash
+gpu-launcher --cwd /home/user/project ./jobs/start_training.sh
+```
+
+The selected physical GPU indices are passed to the child process through
+`CUDA_VISIBLE_DEVICES`. UUIDs are also available as a comma-separated
+`GPU_TOOLS_SELECTED_UUIDS` environment variable.
+
+Target scripts should keep their primary process in the foreground. A script
+that starts work with `&` and exits immediately prevents the launcher from
+recording the real end time.
+
+## Configuration
+
+Paths in the TOML configuration file are resolved relative to that file.
+GPU selectors can be UUID strings or zero-based integer indices:
+
+```toml
+[gpus]
+include = []
+exclude = ["GPU-broken-uuid", 3]
+```
+
+An empty `include` list selects all queryable GPUs. Integer indices are useful
+for excluding a damaged device whose UUID cannot be read, but UUIDs are more
+stable across driver and host configuration changes.
+
+The launcher checks current NVML values independently from the one-minute
+monitor samples. It starts a script only after enough GPUs continuously satisfy
+both the free-memory and utilization thresholds for `idle_for_seconds`.
+
+## Runtime Files
+
+Runtime data belongs under `var/`:
+
+```text
+var/gpu_stats.sqlite3
+var/gpu-launcher.lock
+```
+
+SQLite stores GPU samples, per-device query errors, and launcher run history.
+The lock prevents duplicate launchers using the same config from running at
+the same time. It cannot prevent another user or scheduler from claiming a GPU
+at the same moment, so shared servers should still use a scheduler when one is
+available.
+
+## Development
+
+```bash
+conda activate ai
+python -m pytest
+python -m compileall src
+```

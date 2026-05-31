@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gpu-tools"
+version = "0.1.0"
+description = "Lightweight NVIDIA GPU monitoring and idle-triggered launcher tools"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "GPU Tools contributors" }]
+dependencies = [
+    "matplotlib",
+    "nvidia-ml-py",
+]
+
+[project.scripts]
+gpu-monitor = "gpu_tools.monitor:main"
+gpu-launcher = "gpu_tools.launcher:main"
+gpu-plot = "gpu_tools.plot:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,20 @@
+[storage]
+database = "./var/gpu_stats.sqlite3"
+
+[gpus]
+# Use UUIDs when possible. Integer indices are supported as a fallback for a
+# device whose UUID cannot be queried. Empty include means all queryable GPUs.
+include = []
+exclude = []
+
+[monitor]
+interval_seconds = 60
+
+[launcher]
+poll_interval_seconds = 10
+idle_for_seconds = 60
+required_gpu_count = 1
+min_free_memory_mib = 20000
+max_gpu_util_percent = 10
+cooldown_after_exit_seconds = 300
+lock_file = "./var/gpu-launcher.lock"

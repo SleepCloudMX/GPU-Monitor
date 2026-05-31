@@ -1,0 +1,95 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from gpu_tools.database import Database
+from gpu_tools.nvml_client import GpuQueryError, GpuSnapshot
+from gpu_tools.plot import _filter_rows, render_chart
+
+
+def snapshot() -> GpuSnapshot:
+    return GpuSnapshot(
+        index=0,
+        uuid="GPU-test",
+        name="Test GPU",
+        memory_total_mib=40_000,
+        memory_used_mib=10_000,
+        memory_free_mib=30_000,
+        gpu_util_percent=25,
+        memory_util_percent=15,
+        temperature_c=51,
+        power_draw_mw=75_000,
+        power_limit_mw=250_000,
+        fan_speed_percent=None,
+    )
+
+
+class DatabaseTest(unittest.TestCase):
+    def test_records_metrics_errors_and_launcher_run(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Database(Path(directory) / "stats.sqlite3")
+            database.initialize()
+            sampled_at = "2026-05-31T12:00:00+00:00"
+            database.record_sample(
+                sampled_at,
+                [snapshot()],
+                [GpuQueryError(index=2, operation="snapshot", message="broken")],
+            )
+            run_id = database.create_launcher_run(
+                script_path=Path("/tmp/job.sh"),
+                working_directory=Path("/tmp"),
+                arguments=["--example"],
+                snapshots=[snapshot()],
+                pid=123,
+                started_at=sampled_at,
+            )
+            database.finish_launcher_run(run_id, exit_code=0, ended_at="2026-05-31T12:01:00+00:00")
+
+            rows = database.fetch_metrics(sampled_at, sampled_at)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["gpu_uuid"], "GPU-test")
+            with database.connect() as connection:
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM gpu_query_errors").fetchone()[0], 1)
+                run = connection.execute("SELECT * FROM launcher_runs").fetchone()
+            self.assertEqual(run["status"], "succeeded")
+            self.assertEqual(run["exit_code"], 0)
+
+    def test_renders_png_chart(self) -> None:
+        row = {
+            "sampled_at": "2026-05-31T12:00:00+00:00",
+            "gpu_uuid": "GPU-test",
+            "gpu_index": 0,
+            "name": "Test GPU",
+            "memory_used_mib": 10_000,
+            "memory_free_mib": 30_000,
+            "gpu_util_percent": 25,
+            "memory_util_percent": 15,
+            "temperature_c": 51,
+            "power_draw_mw": 75_000,
+            "power_limit_mw": 250_000,
+            "fan_speed_percent": None,
+        }
+        start = datetime(2026, 5, 31, 11, tzinfo=timezone.utc)
+        end = start + timedelta(hours=2)
+
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "chart.png"
+            render_chart([row], ["gpu_util_percent", "power_draw_w"], start, end, output_path)
+
+            self.assertTrue(output_path.is_file())
+            self.assertGreater(output_path.stat().st_size, 0)
+
+    def test_filters_chart_rows_by_uuid_or_index(self) -> None:
+        rows = [
+            {"gpu_uuid": "GPU-a", "gpu_index": 0},
+            {"gpu_uuid": "GPU-b", "gpu_index": 1},
+        ]
+
+        self.assertEqual(_filter_rows(rows, ["GPU-a"]), [rows[0]])
+        self.assertEqual(_filter_rows(rows, ["1"]), [rows[1]])
+
+
+if __name__ == "__main__":
+    unittest.main()

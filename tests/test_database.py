@@ -6,7 +6,7 @@ import unittest
 
 from gpu_tools.database import Database
 from gpu_tools.nvml_client import GpuQueryError, GpuSnapshot
-from gpu_tools.plot import _filter_rows, _series, render_chart, render_html
+from gpu_tools.plot import _display_time, _filter_rows, _series, _timezone_label, render_chart, render_html
 
 
 def snapshot() -> GpuSnapshot:
@@ -100,6 +100,14 @@ class DatabaseTest(unittest.TestCase):
         }
 
         self.assertEqual(list(_series([row], "gpu_util_percent")), ["GPU 0: Test GPU"])
+
+    def test_converts_stored_utc_time_to_display_timezone(self) -> None:
+        display_timezone = timezone(timedelta(hours=8))
+
+        displayed = _display_time(datetime(2026, 5, 31, 12, tzinfo=timezone.utc), display_timezone)
+
+        self.assertEqual(displayed.isoformat(), "2026-05-31T20:00:00+08:00")
+        self.assertEqual(_timezone_label(display_timezone), "UTC+08:00")
 
     def test_renders_interactive_html_chart(self) -> None:
         row = {

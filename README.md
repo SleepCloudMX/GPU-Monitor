@@ -35,6 +35,8 @@ Repeat `--gpu` to draw multiple selected devices. Its value can be a GPU UUID
 or a zero-based GPU index. Omit it to draw all recorded GPUs. The HTML file is
 self-contained and can be opened directly in a browser without a server or
 network connection. Use the Plotly toolbar or drag the chart to zoom and pan.
+Samples are stored in UTC and displayed in the local timezone of the machine
+that runs `gpu-plot`.
 The arrow keys provide time-axis controls:
 
 ```text

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 import sqlite3
 
@@ -23,6 +23,15 @@ def _gpu_label(row: sqlite3.Row) -> str:
     return f'GPU {row["gpu_index"]}: {row["name"]}'
 
 
+def _display_time(value: datetime, display_timezone: tzinfo | None = None) -> datetime:
+    return value.astimezone(display_timezone)
+
+
+def _timezone_label(display_timezone: tzinfo) -> str:
+    offset = datetime.now(display_timezone).strftime("%z")
+    return f"UTC{offset[:3]}:{offset[3:]}"
+
+
 def _parse_time(value: str | None, default: datetime) -> datetime:
     if value is None:
         return default
@@ -32,7 +41,11 @@ def _parse_time(value: str | None, default: datetime) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def _series(rows: list[sqlite3.Row], metric: str) -> dict[str, tuple[list[datetime], list[float]]]:
+def _series(
+    rows: list[sqlite3.Row],
+    metric: str,
+    display_timezone: tzinfo | None = None,
+) -> dict[str, tuple[list[datetime], list[float]]]:
     _, _, source, scale = METRICS[metric]
     grouped: dict[str, tuple[list[datetime], list[float]]] = defaultdict(lambda: ([], []))
     for row in rows:
@@ -41,7 +54,7 @@ def _series(rows: list[sqlite3.Row], metric: str) -> dict[str, tuple[list[dateti
             continue
         label = _gpu_label(row)
         timestamps, values = grouped[label]
-        timestamps.append(datetime.fromisoformat(row["sampled_at"]))
+        timestamps.append(_display_time(datetime.fromisoformat(row["sampled_at"]), display_timezone))
         values.append(float(value) * scale)
     return grouped
 
@@ -67,7 +80,12 @@ def render_chart(
 
     matplotlib.use("Agg")
     from matplotlib import pyplot as plt
+    from matplotlib import dates as mdates
 
+    display_timezone = datetime.now().astimezone().tzinfo
+    assert display_timezone is not None
+    display_start = _display_time(start, display_timezone)
+    display_end = _display_time(end, display_timezone)
     figure, axes = plt.subplots(
         nrows=len(metrics),
         ncols=1,
@@ -77,11 +95,12 @@ def render_chart(
     )
     for axis, metric in zip(axes[:, 0], metrics, strict=True):
         title, unit, _, _ = METRICS[metric]
-        for label, (timestamps, values) in _series(rows, metric).items():
+        for label, (timestamps, values) in _series(rows, metric, display_timezone).items():
             axis.plot(timestamps, values, label=label, linewidth=1.4)
         axis.set_title(title)
         axis.set_ylabel(unit)
-        axis.set_xlim(start, end)
+        axis.set_xlim(display_start, display_end)
+        axis.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %H:%M", tz=display_timezone))
         axis.grid(alpha=0.3)
         if axis.lines:
             axis.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize="small")
@@ -94,7 +113,7 @@ def render_chart(
                 va="center",
                 transform=axis.transAxes,
             )
-    axes[-1, 0].set_xlabel("Time")
+    axes[-1, 0].set_xlabel(f"Time: {_timezone_label(display_timezone)}")
     figure.autofmt_xdate()
     figure.tight_layout(rect=(0, 0, 0.78, 1))
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -112,6 +131,10 @@ def render_html(
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
+    display_timezone = datetime.now().astimezone().tzinfo
+    assert display_timezone is not None
+    display_start = _display_time(start, display_timezone)
+    display_end = _display_time(end, display_timezone)
     figure = make_subplots(
         rows=len(metrics),
         cols=1,
@@ -129,7 +152,7 @@ def render_html(
             if value is None:
                 continue
             timestamps, values, custom_data = grouped[_gpu_label(row)]
-            timestamps.append(datetime.fromisoformat(row["sampled_at"]))
+            timestamps.append(_display_time(datetime.fromisoformat(row["sampled_at"]), display_timezone))
             values.append(float(value) * scale)
             custom_data.append([row["gpu_uuid"]])
         for label, (timestamps, values, custom_data) in grouped.items():
@@ -155,7 +178,7 @@ def render_html(
             )
         figure.update_yaxes(title_text=unit, row=metric_index + 1, col=1)
 
-    figure.update_xaxes(range=[start, end])
+    figure.update_xaxes(range=[display_start, display_end])
     figure.update_layout(
         title="GPU Metrics",
         height=max(480, 260 * len(metrics)),
@@ -180,6 +203,7 @@ def render_html(
             },
         ],
     )
+    figure.update_xaxes(title_text=f"Time: {_timezone_label(display_timezone)}", row=len(metrics), col=1)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         figure.to_html(

@@ -42,6 +42,32 @@ class IdleTracker:
         return sorted(idle_snapshots, key=lambda snapshot: snapshot.index)
 
 
+def _is_process_running(pid: int | None) -> bool:
+    if pid is None:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def recover_interrupted_launcher_runs(database: Database) -> int:
+    ended_at = utc_now_iso()
+    interrupted_count = 0
+    for run in database.fetch_running_launcher_runs():
+        if _is_process_running(run["pid"]):
+            raise RuntimeError(
+                f"Launcher run {run['id']} still has live child process {run['pid']}; "
+                "refusing to start another launcher"
+            )
+        if database.mark_launcher_run_interrupted(run["id"], ended_at=ended_at):
+            interrupted_count += 1
+    return interrupted_count
+
+
 def resolve_script_path(script: str, working_directory: Path) -> Path:
     script_path = Path(script).expanduser()
     if not script_path.is_absolute():
@@ -179,23 +205,27 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, request_stop)
         signal.signal(signal.SIGTERM, request_stop)
 
-        with FileLock(settings.launcher.lock_file, "launcher"), NvmlClient() as client:
-            while not stopping.is_set():
-                snapshots = wait_for_gpus(client, settings.gpus, settings.launcher, stopping)
-                if not snapshots:
-                    break
-                run_script(
-                    shell=args.shell,
-                    script_path=script_path,
-                    script_arguments=args.script_arguments,
-                    working_directory=working_directory,
-                    snapshots=snapshots,
-                    database=database,
-                    stopping=stopping,
-                )
-                if args.once or stopping.is_set():
-                    break
-                stopping.wait(settings.launcher.cooldown_after_exit_seconds)
+        with FileLock(settings.launcher.lock_file, "launcher"):
+            interrupted_count = recover_interrupted_launcher_runs(database)
+            if interrupted_count:
+                LOGGER.warning("Marked %d stale launcher runs as interrupted", interrupted_count)
+            with NvmlClient() as client:
+                while not stopping.is_set():
+                    snapshots = wait_for_gpus(client, settings.gpus, settings.launcher, stopping)
+                    if not snapshots:
+                        break
+                    run_script(
+                        shell=args.shell,
+                        script_path=script_path,
+                        script_arguments=args.script_arguments,
+                        working_directory=working_directory,
+                        snapshots=snapshots,
+                        database=database,
+                        stopping=stopping,
+                    )
+                    if args.once or stopping.is_set():
+                        break
+                    stopping.wait(settings.launcher.cooldown_after_exit_seconds)
     except AlreadyRunningError as exc:
         LOGGER.error("%s", exc)
         return 2

@@ -1,8 +1,9 @@
-# GPU Tools
+# GPU Monitor
 
-Small NVIDIA GPU monitoring and idle-triggered launcher commands for a single
-Linux server. They use `nvidia-ml-py` to read the NVML library provided by the
-NVIDIA driver and do not initialize CUDA.
+Lightweight NVIDIA GPU monitoring, interactive visualization, and
+idle-triggered script launching for a single Linux server. GPU Monitor uses
+`nvidia-ml-py` to read the NVML library provided by the NVIDIA driver and does
+not initialize CUDA.
 
 ## Commands
 
@@ -10,7 +11,7 @@ Install into a virtual environment:
 
 ```bash
 conda activate ai
-python -m pip install -e .
+python -m pip install .
 cp config.example.toml config.toml
 ```
 
@@ -103,6 +104,13 @@ The launcher checks current NVML values independently from the one-minute
 monitor samples. It starts a script only after enough GPUs continuously satisfy
 both the free-memory and utilization thresholds for `idle_for_seconds`.
 
+By default, the monitor retains the most recent 365 days of samples and GPU
+query errors. It prunes older rows when it starts and once per day while it is
+running. Change `[storage].retention_days` in `config.toml` to use a different
+retention window. Query failures are always stored in SQLite; the monitor also
+logs the first failure for each GPU operation immediately and repeated failures
+at most once per hour.
+
 ## Runtime Files
 
 Runtime data belongs under `var/`:
@@ -119,10 +127,18 @@ kind using the same config from running at the same time. They cannot prevent
 another user or scheduler from claiming a GPU at the same moment, so shared
 servers should still use a scheduler when one is available.
 
+When a launcher starts, unfinished run records left behind by a previous
+launcher process are marked as `interrupted` if their child processes have
+already stopped. If a recorded child process is still running, the new
+launcher refuses to start another job until the situation is resolved.
+
+For long-running deployments, see [systemd Services](docs/systemd.md).
+
 ## Development
 
 ```bash
 conda activate ai
+python -m pip install -e .
 python -m pytest
 python -m compileall src
 ```

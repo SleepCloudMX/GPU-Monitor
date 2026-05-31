@@ -89,6 +89,56 @@ class DatabaseTest(unittest.TestCase):
             self.assertTrue(output_path.is_file())
             self.assertGreater(output_path.stat().st_size, 0)
 
+    def test_prunes_expired_metrics_and_query_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Database(Path(directory) / "stats.sqlite3")
+            database.initialize()
+            database.record_sample(
+                "2025-05-30T12:00:00+00:00",
+                [snapshot()],
+                [GpuQueryError(index=2, operation="snapshot", message="old")],
+            )
+            database.record_sample(
+                "2025-05-31T12:00:00+00:00",
+                [snapshot()],
+                [GpuQueryError(index=2, operation="snapshot", message="current")],
+            )
+
+            deleted = database.prune_samples_before("2025-05-31T12:00:00+00:00")
+
+            self.assertEqual(deleted, (1, 1))
+            self.assertEqual(len(database.fetch_metrics("2025-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00")), 1)
+            with database.connect() as connection:
+                error = connection.execute("SELECT * FROM gpu_query_errors").fetchone()
+            self.assertEqual(error["message"], "current")
+
+    def test_marks_unfinished_launcher_runs_as_interrupted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Database(Path(directory) / "stats.sqlite3")
+            database.initialize()
+            run_id = database.create_launcher_run(
+                script_path=Path("/tmp/job.sh"),
+                working_directory=Path("/tmp"),
+                arguments=[],
+                snapshots=[snapshot()],
+                pid=123,
+                started_at="2026-05-31T12:00:00+00:00",
+            )
+
+            running = database.fetch_running_launcher_runs()
+            changed = database.mark_launcher_run_interrupted(
+                run_id,
+                ended_at="2026-05-31T13:00:00+00:00"
+            )
+
+            self.assertEqual([run["id"] for run in running], [run_id])
+            self.assertTrue(changed)
+            with database.connect() as connection:
+                run = connection.execute("SELECT * FROM launcher_runs WHERE id = ?", (run_id,)).fetchone()
+            self.assertEqual(run["status"], "interrupted")
+            self.assertEqual(run["ended_at"], "2026-05-31T13:00:00+00:00")
+            self.assertIsNone(run["exit_code"])
+
     def test_filters_chart_rows_by_uuid_or_index(self) -> None:
         rows = [
             {"gpu_uuid": "GPU-a", "gpu_index": 0},

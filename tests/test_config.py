@@ -34,6 +34,7 @@ class LoadSettingsTest(unittest.TestCase):
                 settings = load_settings()
 
             self.assertEqual(settings.monitor.interval_seconds, 60)
+            self.assertEqual(settings.storage.retention_days, 365)
 
     def test_resolves_paths_relative_to_config_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -42,6 +43,7 @@ class LoadSettingsTest(unittest.TestCase):
                 """
                 [storage]
                 database = "./data/stats.sqlite3"
+                retention_days = 30
 
                 [gpus]
                 exclude = ["GPU-broken", 3]
@@ -58,6 +60,7 @@ class LoadSettingsTest(unittest.TestCase):
             settings = load_settings(config_path)
 
             self.assertEqual(settings.storage.database, (Path(directory) / "data/stats.sqlite3").resolve())
+            self.assertEqual(settings.storage.retention_days, 30)
             self.assertEqual(settings.monitor.lock_file, (Path(directory) / "run/monitor.lock").resolve())
             self.assertEqual(settings.launcher.lock_file, (Path(directory) / "run/launcher.lock").resolve())
             self.assertEqual(settings.gpus.exclude, ("GPU-broken", 3))
@@ -76,6 +79,14 @@ class LoadSettingsTest(unittest.TestCase):
             config_path.write_text("[launcher]\nmax_gpu_util_percent = 101\n", encoding="utf-8")
 
             with self.assertRaisesRegex(ValueError, "<= 100"):
+                load_settings(config_path)
+
+    def test_rejects_non_positive_retention_days(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("[storage]\nretention_days = 0\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "storage.retention_days must be >= 1"):
                 load_settings(config_path)
 
 

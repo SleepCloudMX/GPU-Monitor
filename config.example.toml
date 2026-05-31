@@ -1,5 +1,6 @@
 [storage]
 database = "./var/gpu_stats.sqlite3"
+retention_days = 365
 
 [gpus]
 # Use UUIDs when possible. Integer indices are supported as a fallback for a

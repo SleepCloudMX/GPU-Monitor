@@ -12,6 +12,7 @@ DEFAULT_CONFIG_FILENAMES = ("config.toml", "config.example.toml")
 @dataclass(frozen=True)
 class StorageConfig:
     database: Path
+    retention_days: int = 365
 
 
 @dataclass(frozen=True)
@@ -141,7 +142,14 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
     )
 
     return Settings(
-        storage=StorageConfig(database=database),
+        storage=StorageConfig(
+            database=database,
+            retention_days=_integer(
+                storage.get("retention_days", 365),
+                "storage.retention_days",
+                minimum=1,
+            ),
+        ),
         gpus=GpuConfig(
             include=_selectors(gpus.get("include", []), "gpus.include"),
             exclude=_selectors(gpus.get("exclude", []), "gpus.exclude"),

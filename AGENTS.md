@@ -1,4 +1,4 @@
-# GPU Tools Project Rules
+# GPU Monitor Project Rules
 
 ## Runtime
 

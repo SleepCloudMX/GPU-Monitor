@@ -152,6 +152,18 @@ class Database:
                     (sampled_at, error.index, error.operation, error.message),
                 )
 
+    def prune_samples_before(self, cutoff: str) -> tuple[int, int]:
+        with self.connect() as connection:
+            metrics = connection.execute(
+                "DELETE FROM gpu_metrics WHERE sampled_at < ?",
+                (cutoff,),
+            ).rowcount
+            errors = connection.execute(
+                "DELETE FROM gpu_query_errors WHERE sampled_at < ?",
+                (cutoff,),
+            ).rowcount
+        return metrics, errors
+
     def create_launcher_run(
         self,
         *,
@@ -195,6 +207,31 @@ class Database:
                 """,
                 (ended_at, exit_code, status, run_id),
             )
+
+    def fetch_running_launcher_runs(self) -> list[sqlite3.Row]:
+        with self.connect() as connection:
+            return list(
+                connection.execute(
+                    """
+                    SELECT id, pid
+                    FROM launcher_runs
+                    WHERE status = 'running' AND ended_at IS NULL
+                    ORDER BY id
+                    """
+                )
+            )
+
+    def mark_launcher_run_interrupted(self, run_id: int, *, ended_at: str) -> bool:
+        with self.connect() as connection:
+            changed = connection.execute(
+                """
+                UPDATE launcher_runs
+                SET ended_at = ?, status = 'interrupted'
+                WHERE id = ? AND status = 'running' AND ended_at IS NULL
+                """,
+                (ended_at, run_id),
+            ).rowcount
+        return changed == 1
 
     def fetch_metrics(self, start: str, end: str) -> list[sqlite3.Row]:
         with self.connect() as connection:

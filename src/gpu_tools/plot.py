@@ -17,6 +17,12 @@ METRICS = {
     "power_draw_w": ("Power Draw", "W", "power_draw_mw", 0.001),
     "fan_speed_percent": ("Fan Speed", "%", "fan_speed_percent", 1.0),
 }
+BACKGROUND = "#15171a"
+PANEL_BACKGROUND = "#1d2025"
+GRID_COLOR = "#343941"
+TEXT_COLOR = "#c8d0da"
+MUTED_TEXT_COLOR = "#8d98a5"
+ACCENT_COLOR = "#8ab4f8"
 
 
 def _gpu_label(row: sqlite3.Row) -> str:
@@ -93,17 +99,29 @@ def render_chart(
         sharex=True,
         squeeze=False,
     )
+    figure.patch.set_facecolor(BACKGROUND)
     for axis, metric in zip(axes[:, 0], metrics, strict=True):
         title, unit, _, _ = METRICS[metric]
         for label, (timestamps, values) in _series(rows, metric, display_timezone).items():
             axis.plot(timestamps, values, label=label, linewidth=1.4)
-        axis.set_title(title)
-        axis.set_ylabel(unit)
+        axis.set_facecolor(PANEL_BACKGROUND)
+        axis.set_title(title, color=TEXT_COLOR)
+        axis.set_ylabel(unit, color=TEXT_COLOR)
         axis.set_xlim(display_start, display_end)
         axis.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %H:%M", tz=display_timezone))
-        axis.grid(alpha=0.3)
+        axis.grid(color=GRID_COLOR, alpha=0.7)
+        axis.tick_params(colors=MUTED_TEXT_COLOR)
+        for spine in axis.spines.values():
+            spine.set_color(GRID_COLOR)
         if axis.lines:
-            axis.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize="small")
+            axis.legend(
+                loc="upper left",
+                bbox_to_anchor=(1.01, 1),
+                facecolor=PANEL_BACKGROUND,
+                edgecolor=GRID_COLOR,
+                labelcolor=TEXT_COLOR,
+                fontsize="small",
+            )
         else:
             axis.text(
                 0.5,
@@ -112,8 +130,9 @@ def render_chart(
                 ha="center",
                 va="center",
                 transform=axis.transAxes,
+                color=MUTED_TEXT_COLOR,
             )
-    axes[-1, 0].set_xlabel(f"Time: {_timezone_label(display_timezone)}")
+    axes[-1, 0].set_xlabel(f"Time: {_timezone_label(display_timezone)}", color=TEXT_COLOR)
     figure.autofmt_xdate()
     figure.tight_layout(rect=(0, 0, 0.78, 1))
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -176,33 +195,67 @@ def render_html(
                 row=metric_index + 1,
                 col=1,
             )
-        figure.update_yaxes(title_text=unit, row=metric_index + 1, col=1)
+        figure.update_yaxes(
+            title_text=unit,
+            fixedrange=True,
+            gridcolor=GRID_COLOR,
+            zerolinecolor=GRID_COLOR,
+            color=MUTED_TEXT_COLOR,
+            row=metric_index + 1,
+            col=1,
+        )
 
-    figure.update_xaxes(range=[display_start, display_end])
+    figure.update_xaxes(
+        range=[display_start, display_end],
+        fixedrange=False,
+        gridcolor=GRID_COLOR,
+        zerolinecolor=GRID_COLOR,
+        color=MUTED_TEXT_COLOR,
+        showspikes=True,
+        spikecolor=ACCENT_COLOR,
+        spikemode="across",
+        spikesnap="cursor",
+        spikethickness=1,
+    )
     figure.update_layout(
         title="GPU Metrics",
         height=max(480, 260 * len(metrics)),
         hovermode="x unified",
+        dragmode="zoom",
+        paper_bgcolor=BACKGROUND,
+        plot_bgcolor=PANEL_BACKGROUND,
+        font={"color": TEXT_COLOR},
+        hoverlabel={
+            "bgcolor": PANEL_BACKGROUND,
+            "bordercolor": GRID_COLOR,
+            "font": {"color": TEXT_COLOR},
+        },
         legend={
             "x": 1.01,
             "xanchor": "left",
             "y": 1,
             "yanchor": "top",
+            "bgcolor": PANEL_BACKGROUND,
+            "bordercolor": GRID_COLOR,
+            "borderwidth": 1,
         },
         margin={"l": 70, "r": 320, "t": 80, "b": 70},
         annotations=[
             *figure.layout.annotations,
             {
-                "text": "Time controls: Left/Right pan, Up zoom in, Down zoom out",
+                "text": "Time: Left/Right or A/D pan, Up/Down or W/S zoom, Ctrl + MouseWheel zoom",
                 "x": 0,
                 "xref": "paper",
                 "y": -0.08,
                 "yref": "paper",
                 "showarrow": False,
                 "xanchor": "left",
+                "font": {"color": MUTED_TEXT_COLOR},
             },
         ],
     )
+    for annotation in figure.layout.annotations:
+        annotation.font.color = annotation.font.color or TEXT_COLOR
     figure.update_xaxes(title_text=f"Time: {_timezone_label(display_timezone)}", row=len(metrics), col=1)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
@@ -210,42 +263,38 @@ def render_html(
             full_html=True,
             include_plotlyjs=True,
             post_script=_keyboard_controls_script(),
+            config=_plotly_config(),
         ),
         encoding="utf-8",
     )
 
 
+def _plotly_config() -> dict[str, object]:
+    return {
+        "displaylogo": False,
+        "responsive": True,
+        "scrollZoom": False,
+        "modeBarButtonsToRemove": [
+            "zoomIn2d",
+            "zoomOut2d",
+            "autoScale2d",
+            "select2d",
+            "lasso2d",
+        ],
+    }
+
+
 def _keyboard_controls_script() -> str:
     return """
 const plot = document.getElementById('{plot_id}');
-document.addEventListener('keydown', (event) => {
-  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-    return;
-  }
-  if (event.altKey || event.ctrlKey || event.metaKey ||
-      ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
-    return;
-  }
+function getTimeRange() {
   const range = plot.layout.xaxis.range;
   if (!range || range.length !== 2) {
-    return;
+    return null;
   }
-  const start = new Date(range[0]).getTime();
-  const end = new Date(range[1]).getTime();
-  const center = (start + end) / 2;
-  const span = end - start;
-  let nextStart = start;
-  let nextEnd = end;
-  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-    const direction = event.key === 'ArrowLeft' ? -1 : 1;
-    const shift = direction * span * 0.25;
-    nextStart += shift;
-    nextEnd += shift;
-  } else {
-    const factor = event.key === 'ArrowUp' ? 0.5 : 2;
-    nextStart = center - span * factor / 2;
-    nextEnd = center + span * factor / 2;
-  }
+  return [new Date(range[0]).getTime(), new Date(range[1]).getTime()];
+}
+function relayoutTimeRange(nextStart, nextEnd) {
   const update = {};
   Object.keys(plot.layout)
     .filter((key) => /^xaxis\\d*$/.test(key))
@@ -256,8 +305,52 @@ document.addEventListener('keydown', (event) => {
       ];
     });
   Plotly.relayout(plot, update);
+}
+function zoomTimeRange(start, end, factor, anchor = (start + end) / 2) {
+  relayoutTimeRange(
+    anchor - (anchor - start) * factor,
+    anchor + (end - anchor) * factor,
+  );
+}
+document.addEventListener('keydown', (event) => {
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(key)) {
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey ||
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+    return;
+  }
+  const range = getTimeRange();
+  if (!range) {
+    return;
+  }
+  const [start, end] = range;
+  const span = end - start;
+  if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'a' || key === 'd') {
+    const direction = key === 'ArrowLeft' || key === 'a' ? -1 : 1;
+    const shift = direction * span * 0.15;
+    relayoutTimeRange(start + shift, end + shift);
+  } else {
+    zoomTimeRange(start, end, key === 'ArrowUp' || key === 'w' ? 0.8 : 1.25);
+  }
   event.preventDefault();
 });
+plot.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey) {
+    return;
+  }
+  const range = getTimeRange();
+  if (!range) {
+    return;
+  }
+  const [start, end] = range;
+  const bounds = plot.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+  const anchor = start + (end - start) * ratio;
+  zoomTimeRange(start, end, event.deltaY < 0 ? 0.8 : 1.25, anchor);
+  event.preventDefault();
+}, { passive: false });
 """
 
 

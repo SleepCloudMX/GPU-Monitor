@@ -6,7 +6,15 @@ import unittest
 
 from gpu_tools.database import Database
 from gpu_tools.nvml_client import GpuQueryError, GpuSnapshot
-from gpu_tools.plot import _display_time, _filter_rows, _series, _timezone_label, render_chart, render_html
+from gpu_tools.plot import (
+    _display_time,
+    _filter_rows,
+    _plotly_config,
+    _series,
+    _timezone_label,
+    render_chart,
+    render_html,
+)
 
 
 def snapshot() -> GpuSnapshot:
@@ -129,6 +137,16 @@ class DatabaseTest(unittest.TestCase):
             self.assertIn("GPU-test", html)
             self.assertIn("ArrowUp", html)
             self.assertIn("Plotly.relayout", html)
+            self.assertIn('"fixedrange":true', html)
+            self.assertIn('"dragmode":"zoom"', html)
+            self.assertIn("Ctrl + MouseWheel", html)
+            self.assertIn("'a', 'd', 'w', 's'", html)
+
+    def test_disables_plotly_scroll_zoom_for_custom_time_axis_zoom(self) -> None:
+        config = _plotly_config()
+
+        self.assertFalse(config["scrollZoom"])
+        self.assertTrue(config["responsive"])
 
 
 if __name__ == "__main__":

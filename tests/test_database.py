@@ -150,6 +150,11 @@ class DatabaseTest(unittest.TestCase):
             self.assertIn("navigationSpeedMultiplier = 1.5", html)
             self.assertIn("plot.querySelectorAll('.nsewdrag')", html)
             self.assertIn("if (!track)", html)
+            self.assertIn("gpu-theme-toggle", html)
+            self.assertIn("Theme: Light", html)
+            self.assertIn("currentTheme = 'light'", html)
+            self.assertIn("applyTheme(currentTheme === 'light' ? 'dark' : 'light')", html)
+            self.assertIn('"paper_bgcolor":"#ffffff"', html)
 
     def test_disables_plotly_scroll_zoom_for_custom_time_axis_zoom(self) -> None:
         config = _plotly_config()

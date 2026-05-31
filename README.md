@@ -38,7 +38,8 @@ network connection. Drag with the left mouse button to pan through time. Use
 the mouse wheel over a chart track to zoom around the pointer. Scrolling over
 the legend or page background keeps the normal page scroll behavior. The
 vertical metric scale stays fixed. Use the compact speed slider in the upper
-right corner to tune keyboard navigation.
+right corner to tune keyboard navigation. The HTML defaults to a light theme;
+use the adjacent theme button to switch between light and dark backgrounds.
 Samples are stored in UTC and displayed in the local timezone of the machine
 that runs `gpu-plot`.
 The arrow keys and Perfetto-style `WASD` aliases provide time-axis controls:

@@ -17,12 +17,12 @@ METRICS = {
     "power_draw_w": ("Power Draw", "W", "power_draw_mw", 0.001),
     "fan_speed_percent": ("Fan Speed", "%", "fan_speed_percent", 1.0),
 }
-BACKGROUND = "#15171a"
-PANEL_BACKGROUND = "#1d2025"
-GRID_COLOR = "#343941"
-TEXT_COLOR = "#c8d0da"
-MUTED_TEXT_COLOR = "#8d98a5"
-ACCENT_COLOR = "#8ab4f8"
+BACKGROUND = "#ffffff"
+PANEL_BACKGROUND = "#f7f8fa"
+GRID_COLOR = "#d8dde5"
+TEXT_COLOR = "#1f2937"
+MUTED_TEXT_COLOR = "#64748b"
+ACCENT_COLOR = "#2563eb"
 
 
 def _gpu_label(row: sqlite3.Row) -> str:
@@ -288,13 +288,75 @@ def _keyboard_controls_script() -> str:
     return """
 const plot = document.getElementById('{plot_id}');
 let navigationSpeedMultiplier = 1.5;
+const themes = {
+  light: {
+    background: '#ffffff',
+    panel: '#f7f8fa',
+    grid: '#d8dde5',
+    text: '#1f2937',
+    muted: '#64748b',
+    accent: '#2563eb',
+  },
+  dark: {
+    background: '#15171a',
+    panel: '#1d2025',
+    grid: '#343941',
+    text: '#c8d0da',
+    muted: '#8d98a5',
+    accent: '#8ab4f8',
+  },
+};
+let currentTheme = 'light';
+function themeUpdate(theme) {
+  const update = {
+    paper_bgcolor: theme.background,
+    plot_bgcolor: theme.panel,
+    'font.color': theme.text,
+    'hoverlabel.bgcolor': theme.panel,
+    'hoverlabel.bordercolor': theme.grid,
+    'hoverlabel.font.color': theme.text,
+    'legend.bgcolor': theme.panel,
+    'legend.bordercolor': theme.grid,
+  };
+  Object.keys(plot.layout).forEach((key) => {
+    if (/^xaxis\\d*$/.test(key) || /^yaxis\\d*$/.test(key)) {
+      update[`${key}.gridcolor`] = theme.grid;
+      update[`${key}.zerolinecolor`] = theme.grid;
+      update[`${key}.color`] = theme.muted;
+    }
+    if (/^xaxis\\d*$/.test(key)) {
+      update[`${key}.spikecolor`] = theme.accent;
+    }
+  });
+  plot.layout.annotations.forEach((annotation, index) => {
+    update[`annotations[${index}].font.color`] =
+      annotation.text.startsWith('Time: drag') ? theme.muted : theme.text;
+  });
+  return update;
+}
+function applyTheme(name) {
+  currentTheme = name;
+  const theme = themes[name];
+  document.body.style.background = theme.background;
+  Object.assign(document.querySelector('#gpu-navigation-controls').style, {
+    color: theme.text,
+    background: theme.panel,
+    borderColor: theme.grid,
+  });
+  document.querySelector('#gpu-theme-toggle').textContent =
+    name === 'light' ? 'Theme: Light' : 'Theme: Dark';
+  Plotly.relayout(plot, themeUpdate(theme));
+}
 function createNavigationControls() {
-  const controls = document.createElement('label');
+  const controls = document.createElement('div');
   controls.id = 'gpu-navigation-controls';
   controls.innerHTML = `
-    <span>Keyboard speed</span>
-    <input id="gpu-navigation-speed" type="range" min="0.5" max="3" step="0.25" value="1.5">
-    <output id="gpu-navigation-speed-value">1.5x</output>
+    <label>
+      <span>Keyboard speed</span>
+      <input id="gpu-navigation-speed" type="range" min="0.5" max="3" step="0.25" value="1.5">
+      <output id="gpu-navigation-speed-value">1.5x</output>
+    </label>
+    <button id="gpu-theme-toggle" type="button">Theme: Light</button>
   `;
   Object.assign(controls.style, {
     position: 'fixed',
@@ -305,17 +367,34 @@ function createNavigationControls() {
     alignItems: 'center',
     gap: '8px',
     padding: '6px 10px',
-    color: '#c8d0da',
-    background: '#1d2025',
-    border: '1px solid #343941',
+    color: '#1f2937',
+    background: '#f7f8fa',
+    border: '1px solid #d8dde5',
     borderRadius: '4px',
     font: '12px system-ui, sans-serif',
   });
   const slider = controls.querySelector('#gpu-navigation-speed');
   const value = controls.querySelector('#gpu-navigation-speed-value');
+  const toggle = controls.querySelector('#gpu-theme-toggle');
+  Object.assign(controls.querySelector('label').style, {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+  });
+  Object.assign(toggle.style, {
+    padding: '3px 7px',
+    border: '1px solid #d8dde5',
+    borderRadius: '3px',
+    color: 'inherit',
+    background: 'transparent',
+    cursor: 'pointer',
+  });
   slider.addEventListener('input', () => {
     navigationSpeedMultiplier = Number(slider.value);
     value.textContent = `${slider.value}x`;
+  });
+  toggle.addEventListener('click', () => {
+    applyTheme(currentTheme === 'light' ? 'dark' : 'light');
   });
   document.body.appendChild(controls);
 }

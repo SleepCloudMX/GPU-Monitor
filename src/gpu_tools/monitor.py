@@ -7,6 +7,7 @@ import threading
 
 from .config import Settings, load_settings
 from .database import Database, utc_now_iso
+from .file_lock import AlreadyRunningError, FileLock
 from .gpu_selector import select_snapshots, should_query_index
 from .nvml_client import NvmlClient, collect_snapshots
 
@@ -52,12 +53,15 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, request_stop)
 
     try:
-        with NvmlClient() as client:
+        with FileLock(settings.monitor.lock_file, "monitor"), NvmlClient() as client:
             while not stopping.is_set():
                 sample_once(client, database, settings)
                 if args.once:
                     break
                 stopping.wait(settings.monitor.interval_seconds)
+    except AlreadyRunningError as exc:
+        LOGGER.error("%s", exc)
+        return 2
     except Exception:
         LOGGER.exception("GPU monitor failed")
         return 1

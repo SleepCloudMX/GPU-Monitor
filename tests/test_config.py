@@ -46,6 +46,9 @@ class LoadSettingsTest(unittest.TestCase):
                 [gpus]
                 exclude = ["GPU-broken", 3]
 
+                [monitor]
+                lock_file = "./run/monitor.lock"
+
                 [launcher]
                 lock_file = "./run/launcher.lock"
                 """,
@@ -55,6 +58,7 @@ class LoadSettingsTest(unittest.TestCase):
             settings = load_settings(config_path)
 
             self.assertEqual(settings.storage.database, (Path(directory) / "data/stats.sqlite3").resolve())
+            self.assertEqual(settings.monitor.lock_file, (Path(directory) / "run/monitor.lock").resolve())
             self.assertEqual(settings.launcher.lock_file, (Path(directory) / "run/launcher.lock").resolve())
             self.assertEqual(settings.gpus.exclude, ("GPU-broken", 3))
 

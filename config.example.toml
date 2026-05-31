@@ -9,6 +9,7 @@ exclude = []
 
 [monitor]
 interval_seconds = 60
+lock_file = "./var/gpu-monitor.lock"
 
 [launcher]
 poll_interval_seconds = 10

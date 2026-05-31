@@ -109,14 +109,15 @@ Runtime data belongs under `var/`:
 
 ```text
 var/gpu_stats.sqlite3
+var/gpu-monitor.lock
 var/gpu-launcher.lock
 ```
 
 SQLite stores GPU samples, per-device query errors, and launcher run history.
-The lock prevents duplicate launchers using the same config from running at
-the same time. It cannot prevent another user or scheduler from claiming a GPU
-at the same moment, so shared servers should still use a scheduler when one is
-available.
+The monitor and launcher lock files prevent duplicate processes of the same
+kind using the same config from running at the same time. They cannot prevent
+another user or scheduler from claiming a GPU at the same moment, so shared
+servers should still use a scheduler when one is available.
 
 ## Development
 

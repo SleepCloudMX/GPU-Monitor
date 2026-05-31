@@ -23,6 +23,7 @@ class GpuConfig:
 @dataclass(frozen=True)
 class MonitorConfig:
     interval_seconds: float = 60.0
+    lock_file: Path = Path("var/gpu-monitor.lock")
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,16 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
     launcher = _section(data, "launcher")
 
     database = _path_from(base_dir, storage.get("database", "./var/gpu_stats.sqlite3"), "storage.database")
-    lock_file = _path_from(base_dir, launcher.get("lock_file", "./var/gpu-launcher.lock"), "launcher.lock_file")
+    monitor_lock_file = _path_from(
+        base_dir,
+        monitor.get("lock_file", "./var/gpu-monitor.lock"),
+        "monitor.lock_file",
+    )
+    launcher_lock_file = _path_from(
+        base_dir,
+        launcher.get("lock_file", "./var/gpu-launcher.lock"),
+        "launcher.lock_file",
+    )
 
     return Settings(
         storage=StorageConfig(database=database),
@@ -140,7 +150,8 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
             interval_seconds=_positive_number(
                 monitor.get("interval_seconds", 60),
                 "monitor.interval_seconds",
-            )
+            ),
+            lock_file=monitor_lock_file,
         ),
         launcher=LauncherConfig(
             poll_interval_seconds=_positive_number(
@@ -170,6 +181,6 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
                 "launcher.cooldown_after_exit_seconds",
                 allow_zero=True,
             ),
-            lock_file=lock_file,
+            lock_file=launcher_lock_file,
         ),
     )

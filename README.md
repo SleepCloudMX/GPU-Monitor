@@ -21,18 +21,33 @@ gpu-monitor --config config.toml --once
 gpu-monitor --config config.toml
 ```
 
-Generate a PNG chart for a time range:
+Generate an interactive HTML chart for a time range:
 
 ```bash
 gpu-plot --config config.toml \
   --from "2026-05-01T00:00:00+08:00" \
   --to "2026-05-02T00:00:00+08:00" \
   --gpu GPU-example-uuid \
-  --output var/gpu_metrics.png
+  --output var/gpu_metrics.html
 ```
 
 Repeat `--gpu` to draw multiple selected devices. Its value can be a GPU UUID
-or a zero-based GPU index. Omit it to draw all recorded GPUs.
+or a zero-based GPU index. Omit it to draw all recorded GPUs. The HTML file is
+self-contained and can be opened directly in a browser without a server or
+network connection. Use the Plotly toolbar or drag the chart to zoom and pan.
+The arrow keys provide time-axis controls:
+
+```text
+Left / Right  pan through time
+Up            zoom in on time
+Down          zoom out on time
+```
+
+Use a `.png` output suffix when a static image is more convenient:
+
+```bash
+gpu-plot --config config.toml --output var/gpu_metrics.png
+```
 
 Wait for idle capacity and invoke a script:
 

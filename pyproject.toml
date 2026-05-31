@@ -13,6 +13,7 @@ authors = [{ name = "GPU Tools contributors" }]
 dependencies = [
     "matplotlib",
     "nvidia-ml-py",
+    "plotly",
 ]
 
 [project.scripts]

@@ -19,6 +19,10 @@ METRICS = {
 }
 
 
+def _gpu_label(row: sqlite3.Row) -> str:
+    return f'GPU {row["gpu_index"]}: {row["name"]}'
+
+
 def _parse_time(value: str | None, default: datetime) -> datetime:
     if value is None:
         return default
@@ -35,7 +39,7 @@ def _series(rows: list[sqlite3.Row], metric: str) -> dict[str, tuple[list[dateti
         value = row[source]
         if value is None:
             continue
-        label = f'GPU {row["gpu_index"]}: {row["name"]} ({row["gpu_uuid"]})'
+        label = _gpu_label(row)
         timestamps, values = grouped[label]
         timestamps.append(datetime.fromisoformat(row["sampled_at"]))
         values.append(float(value) * scale)
@@ -80,7 +84,7 @@ def render_chart(
         axis.set_xlim(start, end)
         axis.grid(alpha=0.3)
         if axis.lines:
-            axis.legend(loc="upper left", fontsize="small")
+            axis.legend(loc="upper left", bbox_to_anchor=(1.01, 1), fontsize="small")
         else:
             axis.text(
                 0.5,
@@ -92,14 +96,149 @@ def render_chart(
             )
     axes[-1, 0].set_xlabel("Time")
     figure.autofmt_xdate()
-    figure.tight_layout()
+    figure.tight_layout(rect=(0, 0, 0.78, 1))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(output_path, dpi=150)
     plt.close(figure)
 
 
+def render_html(
+    rows: list[sqlite3.Row],
+    metrics: list[str],
+    start: datetime,
+    end: datetime,
+    output_path: Path,
+) -> None:
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    figure = make_subplots(
+        rows=len(metrics),
+        cols=1,
+        shared_xaxes=True,
+        subplot_titles=[METRICS[metric][0] for metric in metrics],
+        vertical_spacing=min(0.08, 0.25 / len(metrics)),
+    )
+    for metric_index, metric in enumerate(metrics):
+        _, unit, source, scale = METRICS[metric]
+        grouped: dict[str, tuple[list[datetime], list[float], list[list[str]]]] = defaultdict(
+            lambda: ([], [], [])
+        )
+        for row in rows:
+            value = row[source]
+            if value is None:
+                continue
+            timestamps, values, custom_data = grouped[_gpu_label(row)]
+            timestamps.append(datetime.fromisoformat(row["sampled_at"]))
+            values.append(float(value) * scale)
+            custom_data.append([row["gpu_uuid"]])
+        for label, (timestamps, values, custom_data) in grouped.items():
+            figure.add_trace(
+                go.Scatter(
+                    x=timestamps,
+                    y=values,
+                    mode="lines",
+                    name=label,
+                    legendgroup=label,
+                    showlegend=metric_index == 0,
+                    customdata=custom_data,
+                    hovertemplate=(
+                        f"{label}<br>"
+                        "UUID: %{customdata[0]}<br>"
+                        "Time: %{x}<br>"
+                        f"{METRICS[metric][0]}: %{{y}} {unit}"
+                        "<extra></extra>"
+                    ),
+                ),
+                row=metric_index + 1,
+                col=1,
+            )
+        figure.update_yaxes(title_text=unit, row=metric_index + 1, col=1)
+
+    figure.update_xaxes(range=[start, end])
+    figure.update_layout(
+        title="GPU Metrics",
+        height=max(480, 260 * len(metrics)),
+        hovermode="x unified",
+        legend={
+            "x": 1.01,
+            "xanchor": "left",
+            "y": 1,
+            "yanchor": "top",
+        },
+        margin={"l": 70, "r": 320, "t": 80, "b": 70},
+        annotations=[
+            *figure.layout.annotations,
+            {
+                "text": "Time controls: Left/Right pan, Up zoom in, Down zoom out",
+                "x": 0,
+                "xref": "paper",
+                "y": -0.08,
+                "yref": "paper",
+                "showarrow": False,
+                "xanchor": "left",
+            },
+        ],
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        figure.to_html(
+            full_html=True,
+            include_plotlyjs=True,
+            post_script=_keyboard_controls_script(),
+        ),
+        encoding="utf-8",
+    )
+
+
+def _keyboard_controls_script() -> str:
+    return """
+const plot = document.getElementById('{plot_id}');
+document.addEventListener('keydown', (event) => {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey ||
+      ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+    return;
+  }
+  const range = plot.layout.xaxis.range;
+  if (!range || range.length !== 2) {
+    return;
+  }
+  const start = new Date(range[0]).getTime();
+  const end = new Date(range[1]).getTime();
+  const center = (start + end) / 2;
+  const span = end - start;
+  let nextStart = start;
+  let nextEnd = end;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const direction = event.key === 'ArrowLeft' ? -1 : 1;
+    const shift = direction * span * 0.25;
+    nextStart += shift;
+    nextEnd += shift;
+  } else {
+    const factor = event.key === 'ArrowUp' ? 0.5 : 2;
+    nextStart = center - span * factor / 2;
+    nextEnd = center + span * factor / 2;
+  }
+  const update = {};
+  Object.keys(plot.layout)
+    .filter((key) => /^xaxis\\d*$/.test(key))
+    .forEach((key) => {
+      update[`${key}.range`] = [
+        new Date(nextStart).toISOString(),
+        new Date(nextEnd).toISOString(),
+      ];
+    });
+  Plotly.relayout(plot, update);
+  event.preventDefault();
+});
+"""
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Render recorded GPU metrics with matplotlib.")
+    parser = argparse.ArgumentParser(description="Render recorded GPU metrics as interactive HTML or static PNG.")
     parser.add_argument("--config", help="TOML configuration file. Defaults are used when omitted.")
     parser.add_argument("--from", dest="start", help="Start time in ISO 8601 format. Defaults to 24 hours ago.")
     parser.add_argument("--to", dest="end", help="End time in ISO 8601 format. Defaults to now.")
@@ -114,7 +253,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         help="GPU UUID or zero-based index to draw. Repeat to select multiple GPUs.",
     )
-    parser.add_argument("--output", default="./var/gpu_metrics.png", help="Output chart path.")
+    parser.add_argument(
+        "--output",
+        default="./var/gpu_metrics.html",
+        help="Output chart path. Use .html for interactive HTML or .png for a static image.",
+    )
     return parser
 
 
@@ -131,7 +274,12 @@ def main(argv: list[str] | None = None) -> int:
     rows = _filter_rows(database.fetch_metrics(start.isoformat(), end.isoformat()), args.gpu)
     metrics = args.metric or ["memory_used_mib", "gpu_util_percent", "temperature_c", "power_draw_w"]
     output_path = Path(args.output).expanduser().resolve()
-    render_chart(rows, metrics, start, end, output_path)
+    if output_path.suffix.lower() == ".html":
+        render_html(rows, metrics, start, end, output_path)
+    elif output_path.suffix.lower() == ".png":
+        render_chart(rows, metrics, start, end, output_path)
+    else:
+        raise ValueError("--output must use a .html or .png suffix")
     print(output_path)
     return 0
 

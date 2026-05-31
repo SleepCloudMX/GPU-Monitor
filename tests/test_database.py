@@ -6,7 +6,7 @@ import unittest
 
 from gpu_tools.database import Database
 from gpu_tools.nvml_client import GpuQueryError, GpuSnapshot
-from gpu_tools.plot import _filter_rows, render_chart
+from gpu_tools.plot import _filter_rows, _series, render_chart, render_html
 
 
 def snapshot() -> GpuSnapshot:
@@ -89,6 +89,38 @@ class DatabaseTest(unittest.TestCase):
 
         self.assertEqual(_filter_rows(rows, ["GPU-a"]), [rows[0]])
         self.assertEqual(_filter_rows(rows, ["1"]), [rows[1]])
+
+    def test_uses_short_gpu_label(self) -> None:
+        row = {
+            "sampled_at": "2026-05-31T12:00:00+00:00",
+            "gpu_uuid": "GPU-test",
+            "gpu_index": 0,
+            "name": "Test GPU",
+            "gpu_util_percent": 25,
+        }
+
+        self.assertEqual(list(_series([row], "gpu_util_percent")), ["GPU 0: Test GPU"])
+
+    def test_renders_interactive_html_chart(self) -> None:
+        row = {
+            "sampled_at": "2026-05-31T12:00:00+00:00",
+            "gpu_uuid": "GPU-test",
+            "gpu_index": 0,
+            "name": "Test GPU",
+            "gpu_util_percent": 25,
+        }
+        start = datetime(2026, 5, 31, 11, tzinfo=timezone.utc)
+        end = start + timedelta(hours=2)
+
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "chart.html"
+            render_html([row], ["gpu_util_percent"], start, end, output_path)
+            html = output_path.read_text(encoding="utf-8")
+
+            self.assertIn("GPU 0: Test GPU", html)
+            self.assertIn("GPU-test", html)
+            self.assertIn("ArrowUp", html)
+            self.assertIn("Plotly.relayout", html)
 
 
 if __name__ == "__main__":

@@ -219,7 +219,7 @@ def render_html(
     )
     figure.update_layout(
         title="GPU Metrics",
-        height=max(480, 260 * len(metrics)),
+        height=max(440, 225 * len(metrics)),
         hovermode="x unified",
         dragmode="pan",
         paper_bgcolor=BACKGROUND,
@@ -239,7 +239,7 @@ def render_html(
             "bordercolor": GRID_COLOR,
             "borderwidth": 1,
         },
-        margin={"l": 70, "r": 320, "t": 80, "b": 70},
+        margin={"l": 70, "r": 320, "t": 65, "b": 60},
         annotations=[
             *figure.layout.annotations,
             {
@@ -287,6 +287,39 @@ def _plotly_config() -> dict[str, object]:
 def _keyboard_controls_script() -> str:
     return """
 const plot = document.getElementById('{plot_id}');
+let navigationSpeedMultiplier = 1.5;
+function createNavigationControls() {
+  const controls = document.createElement('label');
+  controls.id = 'gpu-navigation-controls';
+  controls.innerHTML = `
+    <span>Keyboard speed</span>
+    <input id="gpu-navigation-speed" type="range" min="0.5" max="3" step="0.25" value="1.5">
+    <output id="gpu-navigation-speed-value">1.5x</output>
+  `;
+  Object.assign(controls.style, {
+    position: 'fixed',
+    top: '12px',
+    right: '16px',
+    zIndex: '1000',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    padding: '6px 10px',
+    color: '#c8d0da',
+    background: '#1d2025',
+    border: '1px solid #343941',
+    borderRadius: '4px',
+    font: '12px system-ui, sans-serif',
+  });
+  const slider = controls.querySelector('#gpu-navigation-speed');
+  const value = controls.querySelector('#gpu-navigation-speed-value');
+  slider.addEventListener('input', () => {
+    navigationSpeedMultiplier = Number(slider.value);
+    value.textContent = `${slider.value}x`;
+  });
+  document.body.appendChild(controls);
+}
+createNavigationControls();
 function getTimeRange() {
   const range = plot.layout.xaxis.range;
   if (!range || range.length !== 2) {
@@ -313,7 +346,7 @@ function zoomTimeRange(start, end, factor, anchor = (start + end) / 2) {
   );
 }
 const PAN_SPEED_RATIO_PER_SECOND = 0.7;
-const ZOOM_SPEED_PER_SECOND = 0.9;
+const ZOOM_SPEED_PER_SECOND = 1.35;
 const heldNavigationKeys = new Set();
 let navigationAnimationFrame = null;
 let navigationLastFrame = null;
@@ -344,7 +377,8 @@ function panTimeRange(direction, deltaSeconds) {
     return;
   }
   const [start, end] = range;
-  const shift = direction * (end - start) * PAN_SPEED_RATIO_PER_SECOND * deltaSeconds;
+  const shift = direction * (end - start) * PAN_SPEED_RATIO_PER_SECOND *
+    navigationSpeedMultiplier * deltaSeconds;
   relayoutTimeRange(start + shift, end + shift);
 }
 function zoomTimeRangeContinuously(direction, deltaSeconds) {
@@ -353,7 +387,11 @@ function zoomTimeRangeContinuously(direction, deltaSeconds) {
     return;
   }
   const [start, end] = range;
-  zoomTimeRange(start, end, Math.exp(direction * ZOOM_SPEED_PER_SECOND * deltaSeconds));
+  zoomTimeRange(
+    start,
+    end,
+    Math.exp(direction * ZOOM_SPEED_PER_SECOND * navigationSpeedMultiplier * deltaSeconds),
+  );
 }
 function animateNavigation(timestamp) {
   if (heldNavigationKeys.size === 0) {
@@ -399,12 +437,20 @@ window.addEventListener('blur', () => {
   heldNavigationKeys.clear();
 });
 plot.addEventListener('wheel', (event) => {
+  const track = [...plot.querySelectorAll('.nsewdrag')].find((candidate) => {
+    const bounds = candidate.getBoundingClientRect();
+    return event.clientX >= bounds.left && event.clientX <= bounds.right &&
+      event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+  });
+  if (!track) {
+    return;
+  }
   const range = getTimeRange();
   if (!range) {
     return;
   }
   const [start, end] = range;
-  const bounds = plot.getBoundingClientRect();
+  const bounds = track.getBoundingClientRect();
   const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
   const anchor = start + (end - start) * ratio;
   zoomTimeRange(start, end, Math.exp(event.deltaY * 0.0015), anchor);

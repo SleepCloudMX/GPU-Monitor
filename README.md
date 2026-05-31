@@ -35,8 +35,10 @@ Repeat `--gpu` to draw multiple selected devices. Its value can be a GPU UUID
 or a zero-based GPU index. Omit it to draw all recorded GPUs. The HTML file is
 self-contained and can be opened directly in a browser without a server or
 network connection. Drag with the left mouse button to pan through time. Use
-the mouse wheel to zoom around the pointer. The vertical metric scale stays
-fixed.
+the mouse wheel over a chart track to zoom around the pointer. Scrolling over
+the legend or page background keeps the normal page scroll behavior. The
+vertical metric scale stays fixed. Use the compact speed slider in the upper
+right corner to tune keyboard navigation.
 Samples are stored in UTC and displayed in the local timezone of the machine
 that runs `gpu-plot`.
 The arrow keys and Perfetto-style `WASD` aliases provide time-axis controls:
